@@ -243,7 +243,35 @@ async def prov_jikan(client, title, author, kind, chapter, progress):
             "progress": progress, "spoiler_gated": spoiler_gated, "comments": comments, "matched_title": matched}
 
 async def prov_reddit(client, title, author, kind, chapter, progress):
-    subs = ["manga"] if kind == "manga" else ["LightNovels", "ProgressionFantasy", "books"]
+    clean = norm_title(title)
+    subs = ["manga"] if kind == "manga" else ["books", "LightNovels", "ProgressionFantasy", "scifi"]
+    ch_str = f"{int(chapter) if chapter == int(chapter) else chapter}" if chapter is not None else ""
+    for sub in subs:
+        q_as = f"{clean} {ch_str}".strip() if ch_str else f"{clean} discussion"
+        as_posts = await fetch_json(
+            client,
+            "https://arctic-shift.photon-reddit.com/api/posts/search",
+            params={"subreddit": sub, "title": q_as, "limit": 5, "sort": "desc"},
+        )
+        for p in (as_posts or {}).get("data", []):
+            pt = p.get("title", "")
+            if clean.lower() in norm_title(pt).lower() and (not ch_str or re.search(rf"\\b{re.escape(ch_str)}\\b", pt)):
+                pid = p.get("id")
+                as_coms = await fetch_json(
+                    client,
+                    "https://arctic-shift.photon-reddit.com/api/comments/search",
+                    params={"link_id": f"t3_{pid}", "limit": 40, "sort": "asc"},
+                )
+                comments = []
+                for cm in (as_coms or {}).get("data", []):
+                    body = cm.get("body", "")
+                    if body and body not in ("[deleted]", "[removed]"):
+                        comments.append({"author": cm.get("author", "?"), "date": "", "text": body})
+                if comments:
+                    return {"source": f"Reddit (r/{sub})", "mode": "chapter" if ch_str else "book_progress",
+                            "chapter": chapter, "total_chapters": 0, "progress": progress,
+                            "spoiler_gated": (not ch_str and progress < 0.90),
+                            "comments": comments, "matched_title": clean}
     headers = {"User-Agent": "linux:koreader.chaptercomments:v0.1 (by /u/ereader_client)"}
     q = f"{norm_title(title)} chapter {int(chapter) if chapter == int(chapter) else chapter}" if chapter is not None else norm_title(title)
     for sub in subs:
