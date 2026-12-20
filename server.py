@@ -99,7 +99,7 @@ def html_to_text(html: Optional[str]) -> str:
 
 async def fetch_json(client: httpx.AsyncClient, url: str, params=None, headers=None) -> Optional[dict]:
     try:
-        r = await client.get(url, params=params, headers=headers or {"User-Agent": UA, "Accept": "application/json"}, timeout=25.0)
+        r = await client.get(url, params=params, headers=headers or {"User-Agent": UA, "Accept": "application/json"}, timeout=6.0)
         if r.status_code == 200:
             return r.json()
     except Exception:
@@ -108,7 +108,7 @@ async def fetch_json(client: httpx.AsyncClient, url: str, params=None, headers=N
 
 async def fetch_html(client: httpx.AsyncClient, url: str, params=None, headers=None) -> Optional[str]:
     try:
-        r = await client.get(url, params=params, headers=headers or {"User-Agent": UA, "Accept": "text/html"}, timeout=25.0)
+        r = await client.get(url, params=params, headers=headers or {"User-Agent": UA, "Accept": "text/html"}, timeout=6.0)
         if r.status_code == 200:
             return r.text
     except Exception:
@@ -485,7 +485,6 @@ async def comments(
     force_refresh: bool = Query(False),
 ):
     chapter_key = str(chapter) if chapter is not None else "__book_end"
-
     c = _db()
     book_id = resolve_book(c, title, author, kind)
     if not force_refresh:
@@ -496,14 +495,16 @@ async def comments(
     c.close()
 
     async with httpx.AsyncClient() as client:
-        for prov in PROVIDERS:
-            try:
-                result = await prov(client, title, author, kind, chapter, progress)
-            except Exception:
+        results = await asyncio.gather(
+            *(prov(client, title, author, kind, chapter, progress) for prov in PROVIDERS),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, Exception) or not result:
                 continue
-            if result and result.get("comments"):
+            if result.get("comments"):
                 result["progress"] = progress
-                result["matched_title"] = result.get("matched_title") or title
+                result["matched_title"] = result.get("matched_title") or norm_title(title)
                 try:
                     bc = _db()
                     bid = resolve_book(bc, title, author, kind)
@@ -513,7 +514,7 @@ async def comments(
                     pass
                 return JSONResponse(result)
 
-    empty = {
+    return JSONResponse({
         "source": "none",
         "mode": "chapter" if chapter is not None else "book_progress",
         "chapter": chapter,
@@ -521,9 +522,8 @@ async def comments(
         "progress": progress,
         "spoiler_gated": False,
         "comments": [],
-        "matched_title": title,
-    }
-    return JSONResponse(empty)
+        "matched_title": norm_title(title),
+    })
 
 @app.get("/health")
 async def health():
