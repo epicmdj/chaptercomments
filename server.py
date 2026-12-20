@@ -81,7 +81,7 @@ def norm_title(s: str) -> str:
     s = re.sub(r"\([^)]*\)", " ", s)
     s = re.sub(r"\b(vol|volume|ch|chapter|ep|episode)\b[\s\.#_-]*\d+", " ", s, flags=re.I)
     s = re.sub(r"[:\-_/]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
+    s=re.sub(r"[:\-_/]+", " ", s); return re.sub(r"\s+", " ", s).strip()
 
 def html_to_text(html: Optional[str]) -> str:
     """Convert provider HTML to plain text, turning spoiler blocks into >!...!<."""
@@ -251,7 +251,7 @@ async def prov_reddit(client, title, author, kind, chapter, progress):
         as_posts = await fetch_json(
             client,
             "https://arctic-shift.photon-reddit.com/api/posts/search",
-            params={"subreddit": sub, "title": q_as, "limit": 5, "sort": "desc"},
+            params={"subreddit": sub, "title": clean, "query": ch_str or "discussion", "limit": 10, "sort": "desc"},
         )
         for p in (as_posts or {}).get("data", []):
             pt = p.get("title", "")
